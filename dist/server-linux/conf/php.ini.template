@@ -1,0 +1,65 @@
+; WayBack14 launcher bundle - native Linux PHP 8.4 configuration template.
+; Generated into dist/data/linux/php.ini by wayback-server.sh.
+
+[PHP]
+engine = On
+short_open_tag = Off
+precision = 14
+output_buffering = 4096
+zlib.output_compression = Off
+implicit_flush = Off
+serialize_precision = -1
+disable_functions =
+expose_php = Off
+max_execution_time = 120
+max_input_time = 120
+memory_limit = 256M
+error_reporting = E_ALL & ~E_DEPRECATED
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+log_errors_max_len = 1024
+ignore_repeated_errors = Off
+html_errors = Off
+error_log = "{{DATA}}/php-error.log"
+
+variables_order = "GPCS"
+request_order = "GP"
+register_argc_argv = Off
+auto_globals_jit = On
+
+post_max_size = 128M
+upload_max_filesize = 128M
+max_file_uploads = 20
+file_uploads = On
+
+default_mimetype = "text/html"
+default_charset = ""
+
+include_path = ".:{{DOCROOT}}"
+
+upload_tmp_dir = "{{DATA}}/tmp"
+session.save_path = "{{DATA}}/sessions"
+
+allow_url_fopen = On
+allow_url_include = Off
+
+extension_dir = "{{SERVER}}/php/ext"
+extension=ctype.so
+extension=curl.so
+extension=pdo.so
+extension=pdo_sqlite.so
+extension=sqlite3.so
+
+curl.cainfo = "{{SERVER}}/conf/ca-certificates.crt"
+openssl.cafile = "{{SERVER}}/conf/ca-certificates.crt"
+
+[Date]
+date.timezone = UTC
+
+[Session]
+session.save_handler = files
+session.use_cookies = 1
+session.use_only_cookies = 1
+session.cookie_httponly = 1
+session.auto_start = 0

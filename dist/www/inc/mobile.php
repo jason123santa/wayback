@@ -9,7 +9,13 @@ require_once __DIR__ . '/site.php';
 function wb14_mobile_header($title)
 {
     header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
     echo '<!DOCTYPE html><html><head><meta charset="utf-8">';
+    echo '<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">';
+    echo '<meta http-equiv="Pragma" content="no-cache">';
+    echo '<meta http-equiv="Expires" content="0">';
     echo '<meta name="viewport" content="width=device-width,initial-scale=1">';
     echo '<title>' . htmlspecialchars($title) . '</title>';
     echo '<style>';

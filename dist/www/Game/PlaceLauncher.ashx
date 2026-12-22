@@ -16,9 +16,13 @@
  */
 
 require_once __DIR__ . '/../inc/mobile.php';
+require_once __DIR__ . '/../inc/android2016.php';
 
 $client = wb14_get('client', '');
 $is2019 = is_string($client) && strpos($client, '2019') === 0;
+$userAgent = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : '';
+$isAndroid2016 = wb14_is_android_2016_ua($userAgent)
+    || (is_string($client) && strpos($client, '2016') === 0);
 
 $placeId = wb14_get('placeId', wb14_get('placeid', ''));
 if (!ctype_digit((string)$placeId) || (int)$placeId <= 0) {
@@ -30,6 +34,80 @@ $db = wb14_db();
 $game = wb14_game_by_place_id($placeId);
 if (!$game) {
     wb14_json(array('jobId' => 'nojobid', 'status' => 4, 'message' => 'Place not found'));
+    exit;
+}
+
+if ($isAndroid2016) {
+    // The 2016 Android native PlaceLauncher calls the same URL as the desktop
+    // client but authenticates with the login cookie, not a pt query value.
+    $user = wb14_mobile_user_2016();
+    if (!$user) {
+        wb14_json(array('jobId' => 'nojobid', 'status' => 4, 'message' => 'No account'));
+        exit;
+    }
+    $cookieToken = isset($_COOKIE['ROBLOSECURITY']) ? $_COOKIE['ROBLOSECURITY'] : '';
+    $token = ($cookieToken !== '' && wb14_token_user($cookieToken))
+        ? $cookieToken
+        : wb14_token_create($user['id']);
+
+    $androidIp = wb14_get('ip', '');
+    if (!is_string($androidIp)) {
+        $androidIp = '';
+    }
+    $androidIp = trim($androidIp);
+    if ($androidIp === '' && isset($_COOKIE['wb14_game_ip'])) {
+        $androidIp = trim($_COOKIE['wb14_game_ip']);
+    }
+    if ($androidIp === '') {
+        $androidIp = isset($game['ip']) ? trim($game['ip']) : '';
+    }
+    $androidLoopback = $androidIp === ''
+        || $androidIp === '127.0.0.1'
+        || $androidIp === '::1'
+        || strcasecmp($androidIp, 'localhost') === 0;
+    if ($androidLoopback) {
+        // The phone cannot reach the server PC's loopback, even when the
+        // request itself arrived through a local reverse proxy.
+        $androidIp = wb14_lan_ip();
+    }
+    if ($androidIp !== '' && !preg_match('/^[A-Za-z0-9.\-]+$/', $androidIp)) {
+        $androidIp = wb14_lan_ip();
+    }
+
+    $androidPort = wb14_get('port', 0);
+    $androidPort = is_scalar($androidPort) ? (int)$androidPort : 0;
+    if ($androidPort <= 0 && isset($_COOKIE['wb14_game_port'])) {
+        $androidPort = (int)$_COOKIE['wb14_game_port'];
+    }
+    if ($androidPort <= 0) {
+        $androidPort = isset($game['port']) ? (int)$game['port'] : 0;
+    }
+
+    // The phone keeps the account's exact username so in-game names, chat,
+    // and the top bar all match what was typed at Android login. The join
+    // script still assigns Android a distinct in-game UserId so it does not
+    // collide with the desktop player using the same account.
+    $androidUser = wb14_mobile_ingame_name($user['username']);
+
+    $androidSite = wb14_site_url_2016();
+    $androidJoin = $androidSite . '/Game/join2016.php?placeId=' . (int)$game['id']
+        . '&pt=' . urlencode($token)
+        . '&ip=' . urlencode($androidIp)
+        . '&port=' . (int)$androidPort
+        . '&user=' . urlencode($androidUser)
+        . '&device=android';
+
+    wb14_json(array(
+        'jobId'                => 'nojobid',
+        'status'               => 2,
+        'placeId'              => (int)$game['id'],
+        'ip'                   => $androidIp,
+        'port'                 => (int)$androidPort,
+        'joinScriptUrl'        => $androidJoin,
+        'authenticationUrl'    => $androidSite . '/Login/Negotiate.ashx',
+        'authenticationTicket' => $token,
+        'message'              => '',
+    ));
     exit;
 }
 

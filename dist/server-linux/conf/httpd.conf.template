@@ -1,0 +1,150 @@
+# WayBack14 launcher bundle - native Linux Apache 2.4 configuration template.
+#
+# Generated into dist/data/linux/httpd.conf by wayback-server.sh / wayback-ctl.php.
+# Paths are absolute so the bundle can live anywhere, including a folder with
+# spaces and parentheses in its name.
+
+ServerRoot "{{SERVER}}"
+DefaultRuntimeDir "{{RUN}}"
+PidFile "{{RUN}}/httpd.pid"
+Listen {{PORT}}
+ServerName {{HOST}}
+UseCanonicalName Off
+
+ServerTokens Prod
+ServerSignature Off
+# The Windows bundle sat on a case-insensitive filesystem. The main URL
+# aliases are symlinks in www/, and mod_speling catches any remaining case
+# differences in names inside directories.
+CheckSpelling On
+CheckCaseOnly On
+Timeout 120
+KeepAlive On
+MaxKeepAliveRequests 100
+KeepAliveTimeout 5
+
+LoadModule mpm_prefork_module modules/mod_mpm_prefork.so
+LoadModule authn_core_module modules/mod_authn_core.so
+LoadModule authz_core_module  modules/mod_authz_core.so
+LoadModule authz_host_module  modules/mod_authz_host.so
+LoadModule dir_module         modules/mod_dir.so
+LoadModule mime_module        modules/mod_mime.so
+LoadModule rewrite_module     modules/mod_rewrite.so
+LoadModule setenvif_module    modules/mod_setenvif.so
+LoadModule env_module         modules/mod_env.so
+LoadModule alias_module       modules/mod_alias.so
+LoadModule speling_module     modules/mod_speling.so
+LoadModule filter_module      modules/mod_filter.so
+LoadModule deflate_module     modules/mod_deflate.so
+LoadModule headers_module     modules/mod_headers.so
+LoadModule socache_shmcb_module modules/mod_socache_shmcb.so
+LoadModule ssl_module         modules/mod_ssl.so
+LoadModule php_module         modules/libphp8.4.so
+
+TypesConfig "{{SERVER}}/conf/mime.types"
+PHPIniDir "{{DATA}}/linux"
+
+{{USER_BLOCK}}
+
+DocumentRoot "{{DOCROOT}}"
+
+<Directory "{{DOCROOT}}">
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Require all granted
+</Directory>
+
+# Nothing outside the document root is reachable, but cfg and inc are inside
+# it, so close those explicitly.
+<Directory "{{DOCROOT}}/cfg">
+    Require all denied
+</Directory>
+<Directory "{{DOCROOT}}/inc">
+    Require all denied
+</Directory>
+
+# Do not serve backups or local data files if they happen to sit in www/.
+<FilesMatch "\.(bak|orig|save|swp|ini|sqlite)$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+DirectoryIndex index.php index.html
+
+# .ashx and .aspx are PHP here: the endpoints keep the names the 2014 client
+# and the mobile client already request.
+<FilesMatch "\.(php|ashx|aspx)$">
+    SetHandler application/x-httpd-php
+</FilesMatch>
+
+# The settings JSON is large and the client asks for gzip.
+<FilesMatch "\.(txt|html|css|js|json|php|ashx|aspx)$">
+    SetOutputFilter DEFLATE
+</FilesMatch>
+
+RewriteEngine On
+
+# /Setting/QuietGet/<Name> is requested without a trailing slash.
+RewriteRule ^/Setting/QuietGet/([A-Za-z0-9_]+)/?$ /Setting/QuietGet/$1/index.php [L]
+
+# Mobile client entry points.
+RewriteRule ^/Mobile/(Login|Home|Games|Logout)/?$ /Mobile/$1.aspx [L,NC]
+RewriteRule ^/mobile/(.*)$ /Mobile/$1 [L,NC]
+
+# The iOS client's Games tab asks for /games/list.
+RewriteRule ^/games/list/?$ /games/list.php [L,NC]
+
+# The 2016 Android WebView Games tab opens /games.
+RewriteRule ^/games/?$ /games/index.php [L,NC,QSA]
+
+# The iOS client watches /games/start?placeId=... to launch a place. The Games
+# page navigates there from the page itself so the client intercepts it; this
+# rule is the fallback for anything that does fetch the URL.
+RewriteRule ^/games/start/?$ /games/start.php [L,NC,QSA]
+
+# Mobile API endpoints the iOS client calls on launch and on log out.
+RewriteRule ^/mobileapi/check-app-version/?$ /mobileapi/check-app-version.php [L,NC]
+RewriteRule ^/mobileapi/logout/?$ /mobileapi/logout.php [L,NC]
+RewriteRule ^/mobileapi/login/?$ /mobileapi/login.php [L,NC]
+RewriteRule ^/mobileapi/userinfo/?$ /mobileapi/userinfo.php [L,NC]
+RewriteRule ^/mobileapi/signup/?$ /mobileapi/signup.php [L,NC]
+
+# 2016 Android API host endpoints. The client resolves these on api.wayback.ll,
+# which shares this document root with www.wayback.ll.
+RewriteRule ^/login/v1/?$ /api/login.php [L,NC,QSA]
+RewriteRule ^/v2/login/?$ /api/login.php [L,NC,QSA]
+RewriteRule ^/users/account-info/?$ /api/account-info.php [L,NC,QSA]
+RewriteRule ^/my/balance/?$ /api/balance.php [L,NC,QSA]
+RewriteRule ^/device/initialize/?$ /mobileapi/initialize [L,NC,QSA]
+
+# Studio's toolbox asks for /IDE/thumbnails/<id>.png and expects a URL back.
+RewriteRule ^/IDE/thumbnails/([0-9]+)\.png$ /IDE/thumbnail.php?id=$1 [L]
+
+# DataStores: the 2014 client POSTs to /persistence/<verb> with the store
+# name and key in the query string.
+RewriteRule ^/persistence/(getV2|set|increment|getSortedValues)/?$ /Persistence/index.php [L,NC,QSA]
+
+# The 2019 client and RCCService ask for their flag tables here.
+RewriteRule ^/v1/settings/application/?$ /v1/settings/application.php [L,NC,QSA]
+
+# The 2019 client resolves the avatar through this JSON endpoint.
+RewriteRule ^/v1\.1/avatar-fetch/?$ /v1.1/avatar-fetch/index.php [L,NC,QSA]
+
+# The 2019 loading screen asks for the place thumbnail.
+RewriteRule ^/asset-thumbnail/json/?$ /asset-thumbnail/json.php [L,NC,QSA]
+RewriteRule ^/asset-thumbnail/image/?$ /asset-thumbnail/image.php [L,NC,QSA]
+
+# The 2019 client asks MarketplaceService for the place record.
+RewriteRule ^/marketplace/productinfo/?$ /marketplace/productinfo.php [L,NC,QSA]
+RewriteRule ^/Thumbs/([A-Za-z0-9_]+)\.ashx$ /Thumbs/thumb.php [L,NC,QSA]
+
+# HTTPS for the client's DataStore service, or a comment when the port is
+# already busy or the certificate cannot be prepared.
+{{SSL}}
+
+ErrorLog "{{DATA}}/apache-error.log"
+LogFormat "%h %l %u %t \"%r\" %>s %b" common
+CustomLog "{{DATA}}/apache-access.log" common
+LogLevel warn

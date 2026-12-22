@@ -124,6 +124,7 @@ function wb14_avatar_dir()
     if ($folder === '') {
         $folder = 'avatars';
     }
+    $folder = wb14_path_to_host($folder);
 
     // A drive letter, a leading slash or a UNC path is already absolute.
     $absolute = preg_match('/^(?:[A-Za-z]:[\\\\\/]|[\\\\\/])/', $folder) === 1;

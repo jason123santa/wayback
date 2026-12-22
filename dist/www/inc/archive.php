@@ -23,13 +23,29 @@ if (!defined('WB14_ARCHIVE_LOADED')) {
      */
     function wb14_cmd_quote($value)
     {
-        return '"' . $value . '"';
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return '"' . $value . '"';
+        }
+        return escapeshellarg($value);
     }
 
-    /** Places 7z.exe may live, in priority order. */
+    /** Shell redirection that hides 7z's stderr on this platform. */
+    function wb14_stderr_redirect()
+    {
+        return DIRECTORY_SEPARATOR === '\\' ? ' 2>NUL' : ' 2>/dev/null';
+    }
+
+    /** Places 7z may live, in priority order. */
     function wb14_7z_candidates()
     {
         $dist = defined('WB14_DIST') ? WB14_DIST : dirname(dirname(__DIR__));
+        if (DIRECTORY_SEPARATOR === '/') {
+            return array(
+                $dist . '/server-linux/7zip/7z',
+                $dist . '/server/7zip/7z',
+                $dist . '/7z',
+            );
+        }
         return array(
             $dist . DIRECTORY_SEPARATOR . 'server' . DIRECTORY_SEPARATOR . '7zip' . DIRECTORY_SEPARATOR . '7z.exe',
             $dist . DIRECTORY_SEPARATOR . '7z.exe',
@@ -38,7 +54,7 @@ if (!defined('WB14_ARCHIVE_LOADED')) {
         );
     }
 
-    /** Path to 7z.exe, or '' when it is not installed. */
+    /** Path to 7z/7z.exe, or '' when it is not installed. */
     function wb14_7z_exe()
     {
         static $exe = null;
@@ -53,18 +69,21 @@ if (!defined('WB14_ARCHIVE_LOADED')) {
             }
         }
         if ($exe === '') {
-            // Last resort: a 7z.exe somewhere on PATH.
+            // Last resort: 7z somewhere on PATH.
             $path = getenv('PATH');
             if (is_string($path) && $path !== '') {
-                foreach (preg_split('/;/', $path) as $dir) {
+                $names = DIRECTORY_SEPARATOR === '/' ? array('7z', '7zz', '7za') : array('7z.exe');
+                foreach (preg_split('/' . preg_quote(PATH_SEPARATOR, '/') . '/', $path) as $dir) {
                     $dir = trim($dir);
                     if ($dir === '') {
                         continue;
                     }
-                    $candidate = rtrim($dir, '\\/') . DIRECTORY_SEPARATOR . '7z.exe';
-                    if (is_file($candidate)) {
-                        $exe = $candidate;
-                        break;
+                    foreach ($names as $name) {
+                        $candidate = rtrim($dir, '\\/') . DIRECTORY_SEPARATOR . $name;
+                        if (is_file($candidate)) {
+                            $exe = $candidate;
+                            break 2;
+                        }
                     }
                 }
             }
@@ -91,7 +110,7 @@ if (!defined('WB14_ARCHIVE_LOADED')) {
         }
         $out = array();
         $rc = 0;
-        @exec(wb14_cmd_quote($exe) . ' ' . $arguments . ' 2>NUL', $out, $rc);
+        @exec(wb14_cmd_quote($exe) . ' ' . $arguments . wb14_stderr_redirect(), $out, $rc);
         if ($rc !== 0) {
             return false;
         }
@@ -180,7 +199,7 @@ if (!defined('WB14_ARCHIVE_LOADED')) {
         }
 
         $cmd = wb14_cmd_quote($exe) . ' e -y -o' . wb14_cmd_quote($tempDir)
-            . ' ' . wb14_cmd_quote($archive) . ' ' . wb14_cmd_quote($entry) . ' 2>NUL';
+            . ' ' . wb14_cmd_quote($archive) . ' ' . wb14_cmd_quote($entry) . wb14_stderr_redirect();
         $out = array();
         $rc = 0;
         @exec($cmd, $out, $rc);

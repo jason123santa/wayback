@@ -19,6 +19,7 @@ function wb14_toolbox_folder()
     if ($folder === '') {
         $folder = 'models';
     }
+    $folder = wb14_path_to_host($folder);
 
     $absolute = preg_match('/^(?:[A-Za-z]:[\\\\\\/]|[\\\\\\/]{2}|[\\\\\\/])/', $folder);
     if (!$absolute) {

@@ -32,6 +32,8 @@ namespace WayBack14
         private readonly List<MapEntry> maps = new List<MapEntry>();
         private readonly List<PlaceInfo> places = new List<PlaceInfo>();
         private readonly List<Process> children = new List<Process>();
+        private Process rccHostProcess;
+        private Process rccHostPlayer;
         private readonly Image logo;
 
         private Panel header;
@@ -207,6 +209,10 @@ namespace WayBack14
             lstClients.Font = Theme.BodyFont;
             lstClients.IntegralHeight = false;
             lstClients.Items.Add("2014M");
+            if (config.HasClient("2016L"))
+            {
+                lstClients.Items.Add("2016L");
+            }
             lstClients.SelectedIndex = 0;
             pageGame.Controls.Add(lstClients);
 
@@ -1330,11 +1336,46 @@ namespace WayBack14
         {
             string dbName = ApiClient.Str(status, "username", "");
             int dbId = ApiClient.Int(status, "userId", 0);
-            if (dbId == config.UserId && string.Equals(dbName, config.Username, StringComparison.Ordinal))
+            string syncedName = ApiClient.Str(status, "syncedUsername", "");
+            int syncedId = ApiClient.Int(status, "syncedUserId", 0);
+
+            bool configMatchesDb = dbId == config.UserId
+                && string.Equals(dbName, config.Username, StringComparison.Ordinal);
+            bool hasSynced = syncedId > 0 && syncedName.Length > 0;
+            bool configEdited = hasSynced
+                && (syncedId != config.UserId
+                    || !string.Equals(syncedName, config.Username, StringComparison.Ordinal));
+
+            if (configMatchesDb)
             {
                 return status;
             }
 
+            if (hasSynced && !configEdited && dbName.Length > 0 && dbId > 0)
+            {
+                // config.ini has not been edited since the launcher last
+                // synced, so the database changed elsewhere (for example
+                // Android sign-in). Keep the current account name instead of
+                // restoring the old name from config.ini.
+                config.Username = dbName;
+                config.UserId = dbId;
+                TrySaveConfig();
+                try
+                {
+                    // Record the adopted name as the last launcher-synced one
+                    // so a later Android rename is not mistaken for an
+                    // unedited config.ini mismatch.
+                    api.Call("setuser",
+                        new string[] { "userId", "username" },
+                        new string[] { dbId.ToString(CultureInfo.InvariantCulture), dbName });
+                }
+                catch
+                {
+                }
+                return status;
+            }
+
+            // First run, or config.ini was edited by hand: make the site match it.
             try
             {
                 api.Call("setuser",
@@ -1590,7 +1631,7 @@ namespace WayBack14
                 return;
             }
 
-            string exe = config.StudioExe;
+            string exe = config.StudioExeFor(SelectedClient);
             if (!File.Exists(exe))
             {
                 MessageBox.Show(this,
@@ -1689,13 +1730,79 @@ namespace WayBack14
             return false;
         }
 
+        private string SelectedClient
+        {
+            get
+            {
+                if (lstClients != null && lstClients.SelectedItem != null)
+                {
+                    return lstClients.SelectedItem.ToString();
+                }
+                return "2014M";
+            }
+        }
+
+        private void StopRccHost()
+        {
+            if (rccHostPlayer != null)
+            {
+                try
+                {
+                    if (!rccHostPlayer.HasExited)
+                    {
+                        rccHostPlayer.Kill();
+                        rccHostPlayer.WaitForExit(3000);
+                    }
+                }
+                catch
+                {
+                }
+                try
+                {
+                    children.Remove(rccHostPlayer);
+                    rccHostPlayer.Dispose();
+                }
+                catch
+                {
+                }
+                rccHostPlayer = null;
+            }
+            if (rccHostProcess == null)
+            {
+                return;
+            }
+            try
+            {
+                if (!rccHostProcess.HasExited)
+                {
+                    rccHostProcess.Kill();
+                    rccHostProcess.WaitForExit(3000);
+                }
+            }
+            catch
+            {
+            }
+            try
+            {
+                children.Remove(rccHostProcess);
+                rccHostProcess.Dispose();
+            }
+            catch
+            {
+            }
+            rccHostProcess = null;
+        }
+
         private void Launch(MapEntry map, string mode, string ip, int port)
         {
-            string exe = config.ClientExe;
+            string client = SelectedClient;
+            bool is2016 = client.StartsWith("2016", StringComparison.OrdinalIgnoreCase);
+            bool rccHost = mode == "host" && is2016;
+            string exe = rccHost ? config.RccExeFor(client) : config.PlayerExeFor(client);
             if (!File.Exists(exe))
             {
                 MessageBox.Show(this,
-                    "The 2014 client is missing from the bundle.\n\nExpected:\n" + exe,
+                    "The " + client + " client is missing from the bundle.\n\nExpected:\n" + exe,
                     "WayBack", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -1714,16 +1821,75 @@ namespace WayBack14
             try
             {
                 Dictionary<string, object> result = api.Call("launch",
-                    new string[] { "mode", "path", "name", "ip", "port", "guest" },
+                    new string[] { "mode", "path", "name", "ip", "port", "guest", "client" },
                     new string[] { mode, map.Path, map.Name, ip,
-                        port.ToString(CultureInfo.InvariantCulture), guest });
+                        port.ToString(CultureInfo.InvariantCulture), guest, client });
 
                 string authUrl = ApiClient.Str(result, "authenticationUrl");
                 string ticket = ApiClient.Str(result, "authenticationTicket");
                 string joinUrl = ApiClient.Str(result, "joinScriptUrl");
-                if (authUrl.Length == 0 || ticket.Length == 0 || joinUrl.Length == 0)
+                if (joinUrl.Length == 0 || (!rccHost && (authUrl.Length == 0 || ticket.Length == 0)))
                 {
                     throw new ApiException("The server did not return a login ticket.");
+                }
+
+                if (rccHost)
+                {
+                    // 2016L hosts through RCCService.exe. The API returned the
+                    // Lua job script URL; start RCC on a free SOAP port and
+                    // submit the script with OpenJob.
+                    StopRccHost();
+                    RccHost host = new RccHost(exe, joinUrl, port);
+                    Process rcc = host.Start();
+                    rccHostProcess = rcc;
+                    children.Add(rcc);
+
+                    // Hosting with 2016L is a dedicated RCC server, but the
+                    // desktop launcher should still open the local player so
+                    // Host behaves like it does for 2014M. Use the same map
+                    // and port the RCC job just opened, so Host and Play can
+                    // never point at different maps.
+                    try
+                    {
+                        Dictionary<string, object> playerResult = api.Call("launch",
+                            new string[] { "mode", "path", "name", "ip", "port", "guest", "client" },
+                            new string[] { "play", map.Path, map.Name, "127.0.0.1",
+                                port.ToString(CultureInfo.InvariantCulture), "", client });
+                        string pAuth = ApiClient.Str(playerResult, "authenticationUrl");
+                        string pTicket = ApiClient.Str(playerResult, "authenticationTicket");
+                        string pJoin = ApiClient.Str(playerResult, "joinScriptUrl");
+                        string playerExe = config.PlayerExeFor(client);
+                        if (pAuth.Length == 0 || pTicket.Length == 0 || pJoin.Length == 0)
+                        {
+                            throw new ApiException("The server did not return a player join ticket.");
+                        }
+                        if (!File.Exists(playerExe))
+                        {
+                            throw new FileNotFoundException("The 2016 player is missing.", playerExe);
+                        }
+                        ProcessStartInfo playerInfo = new ProcessStartInfo(playerExe);
+                        playerInfo.WorkingDirectory = Path.GetDirectoryName(playerExe);
+                        playerInfo.Arguments = "-a \"" + pAuth + "\" -t \"" + pTicket
+                            + "\" -j \"" + pJoin + "\"";
+                        Process player = Process.Start(playerInfo);
+                        if (player != null)
+                        {
+                            rccHostPlayer = player;
+                            children.Add(player);
+                        }
+                    }
+                    catch (Exception playerError)
+                    {
+                        // Keep the dedicated host up even if the local player
+                        // could not be opened; Play can still join manually.
+                        MessageBox.Show(this,
+                            "The 2016 server is hosting, but the desktop player could not be started.\n\n"
+                            + playerError.Message,
+                            "WayBack", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+
+                    lblStatus.Text = "Hosting " + map.Name + " with " + client + " on port " + port + ".";
+                    return;
                 }
 
                 ProcessStartInfo info = new ProcessStartInfo(exe);
@@ -1738,8 +1904,8 @@ namespace WayBack14
                 lblStatus.Text = mode == "host"
                     ? "Hosting " + map.Name + " on port " + port + "."
                     : (guest.Length > 0
-                        ? "Joining " + map.Name + " at " + ip + ":" + port + " as a guest."
-                        : "Joining " + map.Name + " at " + ip + ":" + port + ".");
+                        ? "Joining " + map.Name + " at " + ip + ":" + port + " as a guest with " + client + "."
+                        : "Joining " + map.Name + " at " + ip + ":" + port + " with " + client + ".");
             }
             catch (Exception ex)
             {

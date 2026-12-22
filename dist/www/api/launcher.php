@@ -93,7 +93,8 @@ function wb14_register_game($path, $name)
         wb14_api_fail('A map path is required.');
     }
 
-    $real = @realpath($path);
+    $hostPath = wb14_path_to_host($path);
+    $real = @realpath($hostPath);
     if ($real === false || !is_file($real)) {
         wb14_api_fail('Map file not found: ' . $path, 404);
     }
@@ -188,14 +189,14 @@ function wb14_game_public($game)
         'rowId'      => isset($game['row_id']) ? (int)$game['row_id'] : 0,
         'placeId'    => (int)$game['id'],
         'name'       => $game['name'],
-        'path'       => $game['source_path'],
+        'path'       => wb14_path_to_client($game['source_path']),
         'ip'         => $game['ip'],
         'port'       => (int)$game['port'],
         'online'     => (int)$game['online'],
         'sonline'    => (int)$game['sonline'],
         'visits'     => (int)$game['vis'],
         'hasImage'   => $game['image_url'] !== '' && $game['image_url'] !== null,
-        'assetFile'  => $game['asset_file'],
+        'assetFile'  => wb14_path_to_client($game['asset_file']),
     );
 }
 
@@ -261,6 +262,22 @@ if ($action === 'status') {
     $user = wb14_default_user();
     $avatar = wb14_avatar_load($user ? $user['id'] : 1);
     $payload = wb14_api_avatar_payload($avatar);
+
+    // Last identity the launcher wrote to config.ini. The launcher uses this
+    // to tell a hand-edited config.ini apart from a rename made elsewhere
+    // (such as the Android login screen): if config.ini still matches these
+    // values, the newer database username wins instead of being reverted.
+    $syncedName = (string)wb14_setting_get('launcher_username', '');
+    $syncedId = (int)wb14_setting_get('launcher_user_id', 0);
+    if ($syncedId <= 0 || $syncedName === '') {
+        $syncedName = $user ? (string)$user['username'] : '';
+        $syncedId = $user ? (int)$user['id'] : 0;
+        if ($syncedId > 0) {
+            wb14_setting_set('launcher_username', $syncedName);
+            wb14_setting_set('launcher_user_id', $syncedId);
+        }
+    }
+
     wb14_api_out(array(
         'ok'          => true,
         'site'        => WB14_SITE,
@@ -272,6 +289,8 @@ if ($action === 'status') {
         'cookieSource'=> wb14_roblox_cookie_source(),
         'username'    => $user ? $user['username'] : '',
         'userId'      => $user ? (int)$user['id'] : 0,
+        'syncedUsername' => $syncedName,
+        'syncedUserId'   => $syncedId,
         'bodyColors'  => $payload['bodyColors'],
         'hats'        => $payload['hats'],
         'gear'        => $payload['gear'],
@@ -309,6 +328,24 @@ if ($action === 'setuser') {
     //    wants: make it active and rename it if the field changed.
     $target = wb14_user($userId);
     if ($target) {
+        // A launcher that was opened before the name changed on another
+        // surface (e.g. Android sign-in) still believes the old launcher
+        // username is current and tries to restore it on refresh. If the
+        // request just repeats the last launcher-synced name while the
+        // database already has a different name for this same account, keep
+        // the newer database name and report it back so the launcher adopts it.
+        $launcherName = (string)wb14_setting_get('launcher_username', '');
+        if ($activeId === $userId
+            && $launcherName !== ''
+            && strcasecmp($username, $launcherName) === 0
+            && strcasecmp((string)$target['username'], $username) !== 0)
+        {
+            wb14_api_out(array(
+                'ok'       => true,
+                'userId'   => $userId,
+                'username' => $target['username'],
+            ), 200);
+        }
         if ((string)$target['username'] !== $username) {
             $stmt = $db->prepare('SELECT id FROM users WHERE username = :n AND id != :id LIMIT 1');
             $stmt->execute(array(':n' => $username, ':id' => $userId));
@@ -319,6 +356,8 @@ if ($action === 'setuser') {
             $stmt->execute(array(':n' => $username, ':id' => $userId));
         }
         wb14_set_active_user_id($userId);
+        wb14_setting_set('launcher_username', $username);
+        wb14_setting_set('launcher_user_id', $userId);
         wb14_api_out(array('ok' => true, 'userId' => $userId, 'username' => $username), 200);
     }
 
@@ -360,6 +399,8 @@ if ($action === 'setuser') {
         }
 
         wb14_set_active_user_id($userId);
+        wb14_setting_set('launcher_username', $username);
+        wb14_setting_set('launcher_user_id', $userId);
         wb14_api_out(array('ok' => true, 'userId' => $userId, 'username' => $username), 200);
     }
 
@@ -376,6 +417,8 @@ if ($action === 'setuser') {
         ':d'  => date('Y-m-d H:i:s'),
     ));
     wb14_set_active_user_id($userId);
+    wb14_setting_set('launcher_username', $username);
+    wb14_setting_set('launcher_user_id', $userId);
 
     wb14_api_out(array('ok' => true, 'userId' => $userId, 'username' => $username), 200);
 }
@@ -527,6 +570,12 @@ if ($action === 'launch') {
         wb14_api_fail('mode must be "play" or "host".');
     }
 
+    $client = strtoupper(trim((string)wb14_get('client', '2014M')));
+    if ($client === '') {
+        $client = '2014M';
+    }
+    $is2016 = strpos($client, '2016') === 0;
+
     $game = wb14_register_game(wb14_get('path', ''), wb14_get('name', ''));
 
     $port = (int)wb14_get('port', $game['port']);
@@ -583,9 +632,20 @@ if ($action === 'launch') {
 
     $token = wb14_token_create($user['id']);
 
-    if ($mode === 'host') {
+    if ($mode === 'host' && $is2016) {
+        // 2016 hosts through RCCService.exe instead of a client started with
+        // -j. The launcher fetches this Lua job script and submits it in an
+        // OpenJob SOAP call to the RCC instance it starts.
+        $joinScriptUrl = WB14_SITE . '/game/host2016.php?placeId=' . (int)$game['id']
+            . '&port=' . (int)$port;
+    } elseif ($mode === 'host') {
         $joinScriptUrl = WB14_SITE . '/game/gameserver.ashx?placeid=' . (int)$game['id']
             . '&dfregrege=fenwfyw21879341274424';
+    } elseif ($is2016) {
+        $joinScriptUrl = WB14_SITE . '/game/join2016.php?placeId=' . (int)$game['id']
+            . '&pt=' . urlencode($token)
+            . '&ip=' . urlencode($ip)
+            . '&port=' . (int)$port;
     } else {
         // The address is explicit: with every place id 1818, the join script
         // cannot infer which row's stored ip/port was meant.
@@ -598,6 +658,8 @@ if ($action === 'launch') {
     wb14_api_out(array(
         'ok'                  => true,
         'mode'                => $mode,
+        'client'              => $client,
+        'hostMode'            => ($is2016 ? 'rcc' : 'client'),
         'game'                => wb14_game_public($game),
         'placeId'             => (int)$game['id'],
         'ip'                  => $ip,

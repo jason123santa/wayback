@@ -222,6 +222,55 @@ function wb14_db_schema($db)
     }
 }
 
+/**
+ * Older databases written by the Windows/Wine launcher store map paths as
+ * Z:\... (or C:\...). Normalise them to native host paths so the Linux web
+ * server can open the files. The launcher API translates back to Z:\... on
+ * the way out.
+ */
+function wb14_db_migrate_paths($db)
+{
+    try {
+        $rows = $db->query('SELECT row_id, source_path, asset_file FROM games')->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Exception $e) {
+        return;
+    }
+    $update = $db->prepare(
+        'UPDATE games SET source_path = :p, asset_file = :f WHERE row_id = :row'
+    );
+    foreach ($rows as $row) {
+        $source = wb14_path_to_host($row['source_path']);
+        $asset = wb14_path_to_host($row['asset_file']);
+        // Only rewrite entries that really point at something in the new
+        // layout; stale rows from an older Windows install are left alone.
+        if ($source !== $row['source_path'] && !@file_exists($source)) {
+            $source = $row['source_path'];
+        }
+        if ($asset !== $row['asset_file'] && !@file_exists($asset)) {
+            $asset = $row['asset_file'];
+        }
+        if ($source !== $row['source_path'] || $asset !== $row['asset_file']) {
+            $update->execute(array(
+                ':p'   => $source,
+                ':f'   => $asset,
+                ':row' => $row['row_id'],
+            ));
+        }
+    }
+
+    try {
+        $active = $db->query("SELECT value FROM settings WHERE key = 'active_place_path'")->fetchColumn();
+        if ($active !== false && $active !== null && $active !== '') {
+            $host = wb14_path_to_host($active);
+            if ($host !== $active) {
+                $stmt = $db->prepare("UPDATE settings SET value = :v WHERE key = 'active_place_path'");
+                $stmt->execute(array(':v' => $host));
+            }
+        }
+    } catch (Exception $e) {
+    }
+}
+
 function wb14_db()
 {
     static $db = null;
@@ -235,6 +284,7 @@ function wb14_db()
     $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $db->exec('PRAGMA busy_timeout = 5000');
     wb14_db_schema($db);
+    wb14_db_migrate_paths($db);
     return $db;
 }
 

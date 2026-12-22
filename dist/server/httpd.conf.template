@@ -68,6 +68,11 @@ RewriteRule ^/mobile/(.*)$ /Mobile/$1 [L,NC]
 # The iOS client's Games tab asks for /games/list.
 RewriteRule ^/games/list/?$ /games/list.php [L,NC]
 
+# The iOS client watches /games/start?placeId=... to launch a place. The Games
+# page navigates there from the page itself so the client intercepts it; this
+# rule is the fallback for anything that does fetch the URL.
+RewriteRule ^/games/start/?$ /games/start.php [L,NC,QSA]
+
 # Mobile API endpoints the iOS client calls on launch and on log out.
 RewriteRule ^/mobileapi/check-app-version/?$ /mobileapi/check-app-version.php [L,NC]
 RewriteRule ^/mobileapi/logout/?$ /mobileapi/logout.php [L,NC]

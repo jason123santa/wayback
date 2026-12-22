@@ -120,20 +120,27 @@ if (!defined('WB14_ASSETFETCH_LOADED')) {
             return $found;
         }
 
-        $candidates = array(
-            WB14_DIST . DIRECTORY_SEPARATOR . 'server' . DIRECTORY_SEPARATOR . 'curl' . DIRECTORY_SEPARATOR . 'curl.exe',
-            getenv('SystemRoot') . '\\System32\\curl.exe',
-            'curl.exe',
-        );
+        if (DIRECTORY_SEPARATOR === '/') {
+            $candidates = array(
+                WB14_DIST . '/server-linux/bin/curl',
+                'curl',
+            );
+        } else {
+            $candidates = array(
+                WB14_DIST . DIRECTORY_SEPARATOR . 'server' . DIRECTORY_SEPARATOR . 'curl' . DIRECTORY_SEPARATOR . 'curl.exe',
+                getenv('SystemRoot') . '\\System32\\curl.exe',
+                'curl.exe',
+            );
+        }
 
         foreach ($candidates as $candidate) {
-            if ($candidate !== 'curl.exe' && !is_file($candidate)) {
+            if ($candidate !== 'curl.exe' && $candidate !== 'curl' && !is_file($candidate)) {
                 continue;
             }
             $cmd = escapeshellarg($candidate) . ' --version';
             $out = array();
             $code = 1;
-            @exec($cmd . ' 2>NUL', $out, $code);
+            @exec($cmd . (DIRECTORY_SEPARATOR === '\\' ? ' 2>NUL' : ' 2>/dev/null'), $out, $code);
             if ($code === 0) {
                 $found = $candidate;
                 return $found;
@@ -164,7 +171,7 @@ if (!defined('WB14_ASSETFETCH_LOADED')) {
         if ($cookie !== '') {
             $cmd .= ' -H ' . escapeshellarg('Cookie: .ROBLOSECURITY=' . $cookie);
         }
-        $cmd .= ' ' . escapeshellarg($url) . ' 2>NUL';
+        $cmd .= ' ' . escapeshellarg($url) . (DIRECTORY_SEPARATOR === '\\' ? ' 2>NUL' : ' 2>/dev/null');
 
         $lines = array();
         $code = 1;
@@ -194,36 +201,36 @@ if (!defined('WB14_ASSETFETCH_LOADED')) {
      */
     function wb14_asset_http($url, $cookie, $timeout)
     {
+        $out = array('status' => 0, 'body' => '', 'error' => '');
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+            curl_setopt($ch, CURLOPT_ENCODING, '');
+            curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 6.1; WOW64) WB14Rehost/1.0');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            if ($cookie !== '') {
+                curl_setopt($ch, CURLOPT_COOKIE, '.ROBLOSECURITY=' . $cookie);
+            }
+
+            $body = curl_exec($ch);
+            $out['status'] = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $out['error'] = curl_error($ch);
+            curl_close($ch);
+            $out['body'] = is_string($body) ? $body : '';
+            return $out;
+        }
+
+        // Fallback for old Windows PHP builds without the curl extension.
         $exe = wb14_curl_exe();
         if ($exe !== '') {
             return wb14_curl_get($exe, $url, $cookie, $timeout);
         }
-
-        $out = array('status' => 0, 'body' => '', 'error' => '');
-        if (!function_exists('curl_init')) {
-            $out['error'] = 'curl extension missing';
-            return $out;
-        }
-
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-        curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-        curl_setopt($ch, CURLOPT_ENCODING, '');
-        curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 6.1; WOW64) WB14Rehost/1.0');
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-        if ($cookie !== '') {
-            curl_setopt($ch, CURLOPT_COOKIE, '.ROBLOSECURITY=' . $cookie);
-        }
-
-        $body = curl_exec($ch);
-        $out['status'] = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $out['error'] = curl_error($ch);
-        curl_close($ch);
-        $out['body'] = is_string($body) ? $body : '';
+        $out['error'] = 'curl extension missing';
         return $out;
     }
 

@@ -155,7 +155,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // /games/start is the URL the client watches for: it stops the web
             // view and launches the place. It asks PlaceLauncher.ashx for the
             // join script, which reads the cookies set above.
-            header('Location: /games/start?placeId=' . $placeId, true, 303);
+            //
+            // Navigate there from the page instead of sending a 303. The old
+            // iOS web view follows a server redirect internally without calling
+            // its navigation delegate, so the app never sees the URL and shows
+            // Apache's 404 page. A script/meta navigation does go through the
+            // delegate, which cancels it and launches the game.
+            //
+            // The two clients look up the place id with different casing: iOS
+            // reads "placeId" while the Android WebViewClient calls
+            // Uri.getQueryParameter("placeid"), which is case-sensitive. Send
+            // both so either client sees its own spelling.
+            $startUrl = '/games/start?placeId=' . (int)$placeId
+                . '&placeid=' . (int)$placeId;
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-store');
+            ?>
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=<?php echo htmlspecialchars($startUrl); ?>">
+<script>window.location.replace(<?php echo json_encode($startUrl); ?>);</script>
+<title>Starting</title></head><body>
+<p>Starting game&hellip; <a href="<?php echo htmlspecialchars($startUrl); ?>">Continue</a></p>
+</body></html>
+<?php
             exit;
         }
     }

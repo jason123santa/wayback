@@ -218,21 +218,77 @@ namespace WayBack14
 
         public string ClientExe
         {
-            get { return Path.Combine(ClientFolder("player"), "RobloxPlayerBeta.exe"); }
+            get { return PlayerExeFor("2014M"); }
         }
 
         public string StudioExe
         {
-            get { return Path.Combine(ClientFolder("studio"), "RobloxStudioBeta.exe"); }
+            get { return StudioExeFor("2014M"); }
+        }
+
+        /// <summary>clients\&lt;id&gt;\player\RobloxPlayerBeta.exe.</summary>
+        public string PlayerExeFor(string clientId)
+        {
+            return Path.Combine(ClientFolder(clientId, "player"), "RobloxPlayerBeta.exe");
+        }
+
+        /// <summary>clients\&lt;id&gt;\rcc\RCCService.exe.</summary>
+        public string RccExeFor(string clientId)
+        {
+            return Path.Combine(ClientFolder(clientId, "rcc"), "RCCService.exe");
+        }
+
+        /// <summary>clients\&lt;id&gt;\studio\RobloxStudioBeta.exe.</summary>
+        public string StudioExeFor(string clientId)
+        {
+            return Path.Combine(ClientFolder(clientId, "studio"), "RobloxStudioBeta.exe");
+        }
+
+        public bool HasClient(string clientId)
+        {
+            return Directory.Exists(ClientDir(clientId));
         }
 
         /// <summary>
-        /// clients\2014M\player and clients\2014M\studio. Keeping the build
-        /// name in one place makes it easy to drop a second client next to it.
+        /// Resolve clients\&lt;id&gt; case-insensitively. The bundle ships
+        /// "2016l", while the UI and API spell the client "2016L"; Windows
+        /// accepts either, but Wine on a case-sensitive filesystem does not.
         /// </summary>
-        private string ClientFolder(string kind)
+        private string ClientDir(string clientId)
         {
-            return Path.Combine(Path.Combine(Path.Combine(Root, "clients"), "2014M"), kind);
+            if (string.IsNullOrEmpty(clientId) || clientId.Trim().Length == 0)
+            {
+                clientId = "2014M";
+            }
+            string clientsDir = Path.Combine(Root, "clients");
+            try
+            {
+                if (Directory.Exists(clientsDir))
+                {
+                    foreach (string dir in Directory.GetDirectories(clientsDir))
+                    {
+                        if (string.Equals(Path.GetFileName(dir), clientId,
+                            StringComparison.OrdinalIgnoreCase))
+                        {
+                            return dir;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return Path.Combine(clientsDir, clientId);
+        }
+
+        /// <summary>
+        /// clients\&lt;id&gt;\player, clients\&lt;id&gt;\rcc, etc. Keeping the
+        /// build name in one place makes it easy to drop another client next
+        /// to 2014M.
+        /// </summary>
+        private string ClientFolder(string clientId, string kind)
+        {
+            return Path.Combine(ClientDir(clientId), kind);
         }
 
         public string SiteUrl

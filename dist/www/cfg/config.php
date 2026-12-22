@@ -230,6 +230,119 @@ if (!defined('WB14_CONFIG_LOADED')) {
         return $dir;
     }
 
+    /**
+     * Wine drive mappings for paths sent by the Windows launcher.
+     *
+     * WayBack.exe runs under Wine/Proton, so the map paths it sends through
+     * api/launcher.php use a Windows Wine drive path to dist\maps\foo.rbxl.
+     * Native PHP needs the Linux host path instead. The reverse conversion is
+     * used when the launcher API hands paths back to WayBack.exe.
+     */
+    function wb14_wine_prefix()
+    {
+        $env = getenv('WB14_WINE_PREFIX');
+        if (is_string($env) && $env !== '' && is_dir($env)) {
+            return rtrim($env, '/\\');
+        }
+        $prefix = dirname(WB14_DIST) . DIRECTORY_SEPARATOR . 'proton-data'
+            . DIRECTORY_SEPARATOR . 'pfx';
+        return is_dir($prefix) ? $prefix : '';
+    }
+
+    function wb14_wine_drives()
+    {
+        static $drives = null;
+        if ($drives !== null) {
+            return $drives;
+        }
+        $drives = array('z' => '/');
+        $prefix = wb14_wine_prefix();
+        if ($prefix === '') {
+            return $drives;
+        }
+        $dosdevices = $prefix . DIRECTORY_SEPARATOR . 'dosdevices';
+        if (!is_dir($dosdevices)) {
+            return $drives;
+        }
+        $entries = @scandir($dosdevices);
+        if (!is_array($entries)) {
+            return $drives;
+        }
+        foreach ($entries as $entry) {
+            if (strlen($entry) !== 2 || $entry[1] !== ':' || !ctype_alpha($entry[0])) {
+                continue;
+            }
+            $target = @realpath($dosdevices . DIRECTORY_SEPARATOR . $entry);
+            if ($target === false || $target === '') {
+                continue;
+            }
+            $letter = strtolower($entry[0]);
+            if ($letter === 'z') {
+                continue;
+            }
+            $drives[$letter] = rtrim(str_replace('\\', '/', $target), '/');
+            if ($drives[$letter] === '') {
+                $drives[$letter] = '/';
+            }
+        }
+        return $drives;
+    }
+
+    /** Convert a Wine/Windows drive path to a native host path. */
+    function wb14_path_to_host($path)
+    {
+        if (!is_string($path) || $path === '') {
+            return $path;
+        }
+        $original = $path;
+        $path = trim($path);
+        if (strncmp($path, '\\\\?\\', 4) === 0) {
+            $path = substr($path, 4);
+        }
+        $matches = array();
+        if (!preg_match('~^([A-Za-z]):[\\\\/](.*)$~', $path, $matches)) {
+            return $original;
+        }
+        $drives = wb14_wine_drives();
+        $letter = strtolower($matches[1]);
+        if (!isset($drives[$letter])) {
+            return $original;
+        }
+        $rest = str_replace('\\', '/', $matches[2]);
+        $base = rtrim($drives[$letter], '/');
+        return $base . '/' . $rest;
+    }
+
+    /** Convert a native host path back to the form WayBack.exe under Wine expects. */
+    function wb14_path_to_client($path)
+    {
+        if (!is_string($path) || $path === '' || $path[0] !== '/') {
+            return $path;
+        }
+        $path = str_replace('\\', '/', $path);
+        $drives = wb14_wine_drives();
+        $bestLetter = '';
+        $bestBase = '';
+        foreach ($drives as $letter => $base) {
+            $base = rtrim($base, '/');
+            if ($base === '') {
+                $match = true;
+            } else {
+                $match = ($path === $base || strncmp($path, $base . '/', strlen($base) + 1) === 0);
+            }
+            if ($match && strlen($base) >= strlen($bestBase)) {
+                $bestLetter = $letter;
+                $bestBase = $base;
+            }
+        }
+        if ($bestLetter === '') {
+            $bestLetter = 'z';
+            $bestBase = '';
+        }
+        $rest = ltrim(substr($path, strlen($bestBase)), '/');
+        return strtoupper($bestLetter) . ':\\' . str_replace('/', '\\', $rest);
+    }
+
     if (!defined('WB14_SITE')) {
         define('WB14_SITE', wb14_site_url());
     }

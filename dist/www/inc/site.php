@@ -40,13 +40,17 @@ function wb14_sign($script)
  * server hands back then has to use the same IP or the device chases a name
  * it cannot look up.
  */
-function wb14_request_site_url()
+function wb14_request_site_url($useRequestScheme = false)
 {
     $host = isset($_SERVER['HTTP_HOST']) ? trim($_SERVER['HTTP_HOST']) : '';
     if ($host === '' || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
         return WB14_SITE;
     }
-    return 'http://' . $host;
+    $scheme = 'http';
+    if ($useRequestScheme) {
+        $scheme = wb14_request_scheme();
+    }
+    return $scheme . '://' . $host;
 }
 
 /** The host name (and port, if any) this request arrived on, or the default. */
@@ -63,6 +67,10 @@ function wb14_request_host()
 function wb14_request_scheme()
 {
     if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') {
+        return 'https';
+    }
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])
+        && strtolower(trim($_SERVER['HTTP_X_FORWARDED_PROTO'])) === 'https') {
         return 'https';
     }
     return 'http';
@@ -199,13 +207,13 @@ function wb14_active_place_path()
 
 function wb14_set_active_place_path($path)
 {
-    wb14_setting_set('active_place_path', (string)$path);
+    wb14_setting_set('active_place_path', (string)wb14_path_to_host((string)$path));
 }
 
 /** A game row by the archive/place path the launcher registered. */
 function wb14_game_by_path($path)
 {
-    $path = trim((string)$path);
+    $path = trim((string)wb14_path_to_host((string)$path));
     if ($path === '') {
         return false;
     }
@@ -427,6 +435,39 @@ function wb14_lan_ip()
         }
     }
 
+    // PHP 7.3+ can enumerate interfaces directly. This also covers Linux
+    // hosts whose hostname is not present in /etc/hosts, where the resolver
+    // fallback above only sees loopback.
+    if (function_exists('net_get_interfaces')) {
+        $interfaces = @net_get_interfaces();
+        if (is_array($interfaces)) {
+            $best = '';
+            $bestRank = 0;
+            foreach ($interfaces as $info) {
+                if (empty($info['unicast'])) {
+                    continue;
+                }
+                foreach ($info['unicast'] as $addr) {
+                    $candidate = isset($addr['address']) ? $addr['address'] : '';
+                    if (strpos($candidate, '::ffff:') === 0) {
+                        $candidate = substr($candidate, 7);
+                    }
+                    if (!wb14_is_lan_ip($candidate)) {
+                        continue;
+                    }
+                    $rank = wb14_lan_ip_rank($candidate);
+                    if ($rank > $bestRank) {
+                        $bestRank = $rank;
+                        $best = $candidate;
+                    }
+                }
+            }
+            if ($best !== '') {
+                return $best;
+            }
+        }
+    }
+
     return '127.0.0.1';
 }
 
@@ -524,6 +565,7 @@ function wb14_place_file_7z($path)
  */
 function wb14_place_file($path)
 {
+    $path = wb14_path_to_host($path);
     if (wb14_place_is_7z($path)) {
         return wb14_place_file_7z($path);
     }

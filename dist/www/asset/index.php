@@ -123,7 +123,7 @@ if ($game) {
         exit;
     }
 
-    $file = $game['asset_file'];
+    $file = wb14_path_to_host($game['asset_file']);
     if ($file !== '' && $file !== null && is_file($file)) {
         $readable = wb14_place_file($file);
         if ($readable !== false && wb14_serve_file($readable)) {
