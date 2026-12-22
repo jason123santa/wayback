@@ -1,0 +1,110 @@
+# WayBack14 launcher bundle - Apache 2.2 configuration template.
+#
+# The launcher rewrites the {{PLACEHOLDERS}} at startup and writes the result
+# to data\httpd.conf. Paths are absolute so the bundle can live anywhere,
+# including a folder with spaces in its name.
+
+ServerRoot "{{SERVER}}"
+PidFile "{{DATA}}/httpd.pid"
+Listen {{PORT}}
+ServerName wayback.ll
+UseCanonicalName Off
+
+ServerTokens Prod
+ServerSignature Off
+
+LoadModule authz_host_module modules/mod_authz_host.so
+LoadModule dir_module        modules/mod_dir.so
+LoadModule mime_module       modules/mod_mime.so
+LoadModule rewrite_module    modules/mod_rewrite.so
+LoadModule log_config_module modules/mod_log_config.so
+LoadModule setenvif_module   modules/mod_setenvif.so
+LoadModule ssl_module        modules/mod_ssl.so
+LoadModule deflate_module    modules/mod_deflate.so
+LoadModule php5_module       "{{PHP}}/php5apache2_2.dll"
+
+PHPIniDir "{{DATA}}"
+
+DocumentRoot "{{DOCROOT}}"
+
+<Directory "{{DOCROOT}}">
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Order allow,deny
+    Allow from all
+</Directory>
+
+# Nothing outside the document root is reachable, but cfg and inc are inside
+# it, so close those explicitly.
+<Directory "{{DOCROOT}}/cfg">
+    Order allow,deny
+    Deny from all
+</Directory>
+<Directory "{{DOCROOT}}/inc">
+    Order allow,deny
+    Deny from all
+</Directory>
+
+<IfModule dir_module>
+    DirectoryIndex index.php index.html
+</IfModule>
+
+# .ashx and .aspx are PHP here: the endpoints keep the names the 2014 client
+# and the mobile client already request.
+AddType application/x-httpd-php .php .ashx .aspx
+
+# The settings JSON is large and the client asks for gzip.
+AddOutputFilterByType DEFLATE text/plain text/html application/json
+
+RewriteEngine On
+
+# /Setting/QuietGet/<Name> is requested without a trailing slash.
+RewriteRule ^/Setting/QuietGet/([A-Za-z0-9_]+)/?$ /Setting/QuietGet/$1/index.php [L]
+
+# Mobile client entry points.
+RewriteRule ^/Mobile/(Login|Home|Games|Logout)/?$ /Mobile/$1.aspx [L,NC]
+RewriteRule ^/mobile/(.*)$ /Mobile/$1 [L,NC]
+
+# The iOS client's Games tab asks for /games/list.
+RewriteRule ^/games/list/?$ /games/list.php [L,NC]
+
+# Mobile API endpoints the iOS client calls on launch and on log out.
+RewriteRule ^/mobileapi/check-app-version/?$ /mobileapi/check-app-version.php [L,NC]
+RewriteRule ^/mobileapi/logout/?$ /mobileapi/logout.php [L,NC]
+RewriteRule ^/mobileapi/login/?$ /mobileapi/login.php [L,NC]
+RewriteRule ^/mobileapi/userinfo/?$ /mobileapi/userinfo.php [L,NC]
+RewriteRule ^/mobileapi/signup/?$ /mobileapi/signup.php [L,NC]
+
+# Studio's toolbox asks for /IDE/thumbnails/<id>.png and expects a URL back.
+RewriteRule ^/IDE/thumbnails/([0-9]+)\.png$ /IDE/thumbnail.php?id=$1 [L]
+
+# DataStores: the 2014 client POSTs to /persistence/<verb> with the store
+# name and key in the query string.
+RewriteRule ^/persistence/(getV2|set|increment|getSortedValues)/?$ /persistence/index.php [L,NC,QSA]
+
+# The 2019 client and RCCService ask for their flag tables here.
+RewriteRule ^/v1/settings/application/?$ /v1/settings/application.php [L,NC,QSA]
+
+# The 2019 client resolves the avatar through this JSON endpoint. The client
+# builds the URL itself, so accept it with and without the trailing slash.
+RewriteRule ^/v1\.1/avatar-fetch/?$ /v1.1/avatar-fetch/index.php [L,NC,QSA]
+
+# The 2019 loading screen asks for the place thumbnail and retries until it
+# gets a JSON answer pointing at an image. Both parts are served locally.
+RewriteRule ^/asset-thumbnail/json/?$ /asset-thumbnail/json.php [L,NC,QSA]
+RewriteRule ^/asset-thumbnail/image/?$ /asset-thumbnail/image.php [L,NC,QSA]
+
+# The 2019 client asks MarketplaceService for the place record, and preloads
+# /Thumbs/<name>.ashx pictures; a failed preload stops the join.
+RewriteRule ^/marketplace/productinfo/?$ /marketplace/productinfo.php [L,NC,QSA]
+RewriteRule ^/Thumbs/([A-Za-z0-9_]+)\.ashx$ /Thumbs/thumb.php [L,NC,QSA]
+
+# HTTPS for the client's DataStore service, or a comment when the launcher
+# could not set it up (port 443 busy, certificate problem). See
+# ServerController.BuildSslBlock().
+{{SSL}}
+
+ErrorLog "{{DATA}}/apache-error.log"
+LogFormat "%h %l %u %t \"%r\" %>s %b" common
+CustomLog "{{DATA}}/apache-access.log" common
+LogLevel warn
