@@ -1,0 +1,23 @@
+# Minimal MIME map for the bundled WayBack web server.
+text/html                             html htm
+text/plain                            txt text
+text/css                              css
+text/javascript                       js
+text/xml                              xml
+application/json                      json
+application/javascript                js
+application/xml                       xml
+application/xhtml+xml                 xhtml
+application/octet-stream              bin dat rbxm rbxmx rbxl rbxlx
+image/png                             png
+image/jpeg                            jpeg jpg jpe
+image/gif                             gif
+image/x-icon                          ico
+image/svg+xml                         svg svgz
+image/webp                            webp
+font/woff                             woff
+font/woff2                            woff2
+audio/mpeg                            mp3
+video/mp4                             mp4
+application/pdf                       pdf
+application/zip                       zip
