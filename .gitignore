@@ -1,0 +1,23 @@
+# Runtime/generated
+/dist/config.ini
+/dist/WayBack.exe
+/dist/data/*
+!/dist/data/.gitkeep
+/dist/avatars/*
+!/dist/avatars/.gitkeep
+
+# Proprietary / local-only
+/dist/clients/
+/dist/maps/
+/dist/secret/*.pem
+
+# Logs / junk
+*.log
+*.tmp
+__pycache__/
+*.pyc
+
+# OS/editor
+.DS_Store
+Thumbs.db
+vendor/mono.msi
